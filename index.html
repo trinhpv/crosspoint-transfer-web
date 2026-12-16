@@ -1,1 +1,934 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrossPoint Transfer — Web UI cho XTEINK InkApp</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .drop-active { border-color: #111827 !important; background-color: #f3f4f6 !important; }
+  </style>
+</head>
+<body class="bg-stone-100 text-stone-900 min-h-screen flex flex-col">
 
+  <!-- Top Bar -->
+  <header class="bg-white border-b border-stone-200 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-stone-900 text-white flex items-center justify-center font-bold text-sm tracking-tight">CP</div>
+        <div>
+          <h1 class="text-base font-bold leading-tight">CrossPoint Transfer</h1>
+          <p class="text-xs text-stone-500">Web File Manager cho XTEINK InkApp</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span id="statusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-stone-200 text-stone-700">
+          <span id="statusDot" class="w-2 h-2 rounded-full bg-stone-500"></span>
+          <span id="statusText">Chưa kết nối</span>
+        </span>
+        <button id="demoBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-medium border border-stone-300 bg-white hover:bg-stone-50 transition">
+          Chế độ thử (Demo)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl w-full mx-auto px-4 py-5 flex-1 space-y-5">
+
+    <!-- Connection Card -->
+    <section class="bg-white rounded-xl border border-stone-200 shadow-sm p-4 sm:p-5">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+        <div class="md:col-span-3">
+          <label for="roomInput" class="block text-xs font-semibold text-stone-600 uppercase tracking-wide mb-1">Mã phòng (Room Code)</label>
+          <input id="roomInput" type="text" maxlength="16" placeholder="VD: CP7K9M"
+            class="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm font-mono uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-stone-900" />
+        </div>
+        <div class="md:col-span-5">
+          <label for="brokerSelect" class="block text-xs font-semibold text-stone-600 uppercase tracking-wide mb-1">WebSocket Broker (không cần tài khoản)</label>
+          <select id="brokerSelect" class="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-stone-900">
+            <option value="wss://broker.emqx.io:8084/mqtt">EMQX Public (wss://broker.emqx.io:8084/mqtt)</option>
+            <option value="wss://broker.hivemq.com:8884/mqtt">HiveMQ Public (wss://broker.hivemq.com:8884/mqtt)</option>
+            <option value="custom">Tùy chỉnh (Custom WSS URL)...</option>
+          </select>
+        </div>
+        <div id="customBrokerWrap" class="md:col-span-4 hidden">
+          <label for="customBrokerInput" class="block text-xs font-semibold text-stone-600 uppercase tracking-wide mb-1">Custom WSS URL</label>
+          <input id="customBrokerInput" type="text" placeholder="wss://..."
+            class="w-full px-3 py-2 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900" />
+        </div>
+        <div class="md:col-span-4 flex gap-2">
+          <button id="connectBtn" type="button"
+            class="flex-1 px-4 py-2 rounded-lg bg-stone-900 text-white text-sm font-semibold hover:bg-stone-800 transition">
+            Kết nối máy đọc sách
+          </button>
+          <button id="disconnectBtn" type="button" class="hidden px-4 py-2 rounded-lg border border-stone-300 bg-white text-stone-700 text-sm font-medium hover:bg-stone-100 transition">
+            Ngắt
+          </button>
+        </div>
+      </div>
+      <p id="connHint" class="mt-2.5 text-xs text-stone-500">
+        Mở app <strong>CrossPoint Transfer</strong> trên máy đọc sách XTEINK, nhập <strong>Mã phòng</strong> hiển thị trên màn hình e-ink rồi bấm <strong>Kết nối</strong>.
+      </p>
+    </section>
+
+    <!-- Main Workspace -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- Left: Folder Navigation & Upload -->
+      <aside class="lg:col-span-4 space-y-4">
+        <!-- Root Folders -->
+        <div class="bg-white rounded-xl border border-stone-200 shadow-sm p-4">
+          <h2 class="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-2.5">Thư mục thẻ nhớ SD</h2>
+          <div id="folderTabs" class="space-y-1"></div>
+        </div>
+
+        <!-- Upload Dropzone -->
+        <div class="bg-white rounded-xl border border-stone-200 shadow-sm p-4">
+          <h2 class="text-xs font-semibold text-stone-500 uppercase tracking-wide mb-2.5">Gửi file vào thư mục hiện tại</h2>
+          <div id="dropZone" class="border-2 border-dashed border-stone-300 rounded-xl p-5 text-center cursor-pointer hover:border-stone-500 transition">
+            <div class="text-2xl mb-1">&#128218;</div>
+            <p class="text-sm font-medium text-stone-800">Kéo thả file vào đây</p>
+            <p class="text-xs text-stone-500 mt-1">EPUB, TXT, PDF, ảnh... (hỗ trợ chọn nhiều file)</p>
+            <input id="fileInput" type="file" multiple class="hidden" />
+            <button id="pickFileBtn" type="button" class="mt-3 px-3.5 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800 transition">
+              Chọn file từ máy
+            </button>
+          </div>
+
+          <!-- Transfer Progress -->
+          <div id="transferBox" class="hidden mt-4 p-3 rounded-lg bg-stone-50 border border-stone-200">
+            <div class="flex items-center justify-between text-xs font-medium mb-1">
+              <span id="transferName" class="truncate max-w-[70%]">Đang truyền...</span>
+              <span id="transferPct" class="font-mono">0%</span>
+            </div>
+            <div class="w-full h-2 bg-stone-200 rounded-full overflow-hidden">
+              <div id="transferBar" class="h-full bg-stone-900 transition-all duration-150" style="width: 0%"></div>
+            </div>
+            <p id="transferDetail" class="text-[11px] text-stone-500 mt-1 font-mono"></p>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right: File Manager -->
+      <section class="lg:col-span-8 bg-white rounded-xl border border-stone-200 shadow-sm flex flex-col min-h-[420px]">
+        <!-- Toolbar -->
+        <div class="px-4 py-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-2">
+          <div id="breadcrumb" class="flex items-center flex-wrap gap-1 text-sm font-medium text-stone-800">
+            <span>/Documents</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="newFolderBtn" type="button" class="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-medium hover:bg-stone-50 transition disabled:opacity-40">
+              + Thư mục mới
+            </button>
+            <button id="refreshBtn" type="button" class="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-medium hover:bg-stone-50 transition disabled:opacity-40">
+              Làm mới
+            </button>
+          </div>
+        </div>
+
+        <!-- Read-only Banner -->
+        <div id="roBanner" class="hidden px-4 py-2 bg-amber-50 border-b border-amber-200 text-xs text-amber-800">
+          Thư mục này là <strong>chỉ đọc (read-only)</strong> trên firmware XTEINK. Hãy chọn <strong>Documents</strong> hoặc <strong>Downloads</strong> để chép sách mới.
+        </div>
+
+        <!-- File List -->
+        <div id="fileList" class="divide-y divide-stone-100 flex-1 overflow-y-auto">
+          <div class="p-10 text-center text-sm text-stone-400">
+            Chưa kết nối tới máy đọc sách. Nhập Mã phòng ở trên hoặc bấm <strong>Chế độ thử (Demo)</strong> để trải nghiệm giao diện.
+          </div>
+        </div>
+
+        <!-- Activity Log -->
+        <div class="px-4 py-2.5 bg-stone-50 border-t border-stone-200 text-xs text-stone-500 flex items-center justify-between">
+          <span id="logLine" class="truncate">Sẵn sàng.</span>
+          <span id="itemCount" class="font-mono shrink-0 ml-2">0 mục</span>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal for New Folder / Confirm Delete -->
+  <div id="modalOverlay" class="hidden fixed inset-0 bg-black/40 z-40 flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl max-w-sm w-full p-5 shadow-xl border border-stone-200">
+      <h3 id="modalTitle" class="text-base font-bold text-stone-900">Xác nhận</h3>
+      <p id="modalDesc" class="text-sm text-stone-600 mt-1.5"></p>
+      <input id="modalInput" type="text" class="hidden mt-3 w-full px-3 py-2 rounded-lg border border-stone-300 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900" />
+      <div class="mt-4 flex justify-end gap-2">
+        <button id="modalCancel" type="button" class="px-3.5 py-1.5 rounded-lg border border-stone-300 text-sm font-medium hover:bg-stone-50">Hủy</button>
+        <button id="modalOk" type="button" class="px-3.5 py-1.5 rounded-lg bg-stone-900 text-white text-sm font-semibold hover:bg-stone-800">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="hidden fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-lg bg-stone-900 text-white text-xs font-medium shadow-lg"></div>
+
+  <script>
+    (() => {
+      const CHUNK_SIZE = 32768;
+      const ROOT_FOLDERS = ["Documents", "Downloads", "Pictures", "Public", "Music", "Pushed Books"];
+      const RO_FOLDERS = new Set(["Pushed Books", "Pushed Images", "Pushed Fonts", "Fonts"]);
+
+      const state = {
+        mode: "idle", // idle | connecting | connected | demo
+        ws: null,
+        mqttBuf: new Uint8Array(0),
+        mqttPid: 1,
+        pingTimer: null,
+        room: "",
+        brokerUrl: "wss://broker.emqx.io:8084/mqtt",
+        folder: "Documents",
+        dir: "",
+        items: [],
+        busy: false,
+        uploadQueue: [],
+        activeUpload: null,
+        activeDownload: null,
+        demoFs: {
+          Documents: [
+            { name: "Books", size: 0, dir: true },
+            { name: "Dune - Frank Herbert.epub", size: 1482900, dir: false },
+            { name: "Sherlock Holmes.epub", size: 924120, dir: false }
+          ],
+          "Documents/Books": [
+            { name: "De Men Phieu Luu Ky.epub", size: 612400, dir: false }
+          ],
+          Downloads: [
+            { name: "sample-article.txt", size: 18432, dir: false }
+          ],
+          Pictures: [
+            { name: "sleep-cover.png", size: 142000, dir: false }
+          ],
+          Public: [],
+          Music: [],
+          "Pushed Books": [
+            { name: "Welcome_XTEINK.epub", size: 320100, dir: false }
+          ]
+        }
+      };
+
+      const $ = (id) => document.getElementById(id);
+
+      function showToast(msg) {
+        const el = $("toast");
+        el.textContent = msg;
+        el.classList.remove("hidden");
+        clearTimeout(el._t);
+        el._t = setTimeout(() => el.classList.add("hidden"), 2800);
+      }
+
+      function setLog(msg) {
+        $("logLine").textContent = msg;
+      }
+
+      function formatSize(bytes) {
+        if (!bytes) return "0 B";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / 1048576).toFixed(2) + " MB";
+      }
+
+      function setStatus(kind, text) {
+        const dot = $("statusDot");
+        const badge = $("statusBadge");
+        $("statusText").textContent = text;
+        dot.className = "w-2 h-2 rounded-full " + (
+          kind === "ok" ? "bg-emerald-500" :
+          kind === "demo" ? "bg-blue-500" :
+          kind === "warn" ? "bg-amber-500 animate-pulse" : "bg-stone-500"
+        );
+        badge.className = "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium " + (
+          kind === "ok" ? "bg-emerald-100 text-emerald-800" :
+          kind === "demo" ? "bg-blue-100 text-blue-800" :
+          kind === "warn" ? "bg-amber-100 text-amber-800" : "bg-stone-200 text-stone-700"
+        );
+      }
+
+      // --- Minimal MQTT 3.1.1 over WebSocket ---
+      const enc = new TextEncoder();
+      const dec = new TextDecoder();
+
+      function concatBytes(...arrays) {
+        let total = 0;
+        for (const a of arrays) total += a.length;
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const a of arrays) { out.set(a, offset); offset += a.length; }
+        return out;
+      }
+
+      function encVlq(n) {
+        const bytes = [];
+        do {
+          let b = n & 0x7f;
+          n >>= 7;
+          if (n > 0) b |= 0x80;
+          bytes.push(b);
+        } while (n > 0);
+        return new Uint8Array(bytes);
+      }
+
+      function decVlq(buf, pos) {
+        let mult = 1, val = 0;
+        for (let i = 0; i < 4; i++) {
+          if (pos >= buf.length) return null;
+          const b = buf[pos++];
+          val += (b & 0x7f) * mult;
+          if ((b & 0x80) === 0) return { val, pos };
+          mult *= 128;
+        }
+        return { val: -1, pos };
+      }
+
+      function packStr(s) {
+        const b = enc.encode(s);
+        const out = new Uint8Array(2 + b.length);
+        out[0] = (b.length >> 8) & 0xff;
+        out[1] = b.length & 0xff;
+        out.set(b, 2);
+        return out;
+      }
+
+      function mqttSend(packet) {
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+          state.ws.send(packet);
+        }
+      }
+
+      function mqttConnectPacket(clientId) {
+        const varHdr = new Uint8Array([0, 4, 77, 81, 84, 84, 4, 2, 0, 60]);
+        const payload = packStr(clientId);
+        return concatBytes(new Uint8Array([0x10]), encVlq(varHdr.length + payload.length), varHdr, payload);
+      }
+
+      function mqttSubscribePacket(topic) {
+        const pid = state.mqttPid = (state.mqttPid % 65535) + 1;
+        const body = concatBytes(new Uint8Array([(pid >> 8) & 0xff, pid & 0xff]), packStr(topic), new Uint8Array([0]));
+        return concatBytes(new Uint8Array([0x82]), encVlq(body.length), body);
+      }
+
+      function mqttPublishPacket(topic, payloadBytes) {
+        const body = concatBytes(packStr(topic), payloadBytes);
+        return concatBytes(new Uint8Array([0x30]), encVlq(body.length), body);
+      }
+
+      function topicToDev() { return "xteink/cp/" + state.room + "/to_dev"; }
+      function topicToWeb() { return "xteink/cp/" + state.room + "/to_web"; }
+
+      function sendJson(obj) {
+        if (state.mode === "demo") {
+          handleDemoCmd(obj);
+          return;
+        }
+        mqttSend(mqttPublishPacket(topicToDev(), enc.encode(JSON.stringify(obj))));
+      }
+
+      function sendBinaryChunk(seq, chunkBytes) {
+        const frame = new Uint8Array(5 + chunkBytes.length);
+        frame[0] = 0x42; // 'B'
+        frame[1] = (seq >>> 24) & 0xff;
+        frame[2] = (seq >>> 16) & 0xff;
+        frame[3] = (seq >>> 8) & 0xff;
+        frame[4] = seq & 0xff;
+        frame.set(chunkBytes, 5);
+        mqttSend(mqttPublishPacket(topicToDev(), frame));
+      }
+
+      function handleMqttData(chunk) {
+        state.mqttBuf = concatBytes(state.mqttBuf, chunk);
+        while (state.mqttBuf.length >= 2) {
+          const b1 = state.mqttBuf[0];
+          const ptype = b1 >> 4;
+          const flags = b1 & 0x0f;
+          const v = decVlq(state.mqttBuf, 1);
+          if (!v) break;
+          if (v.val < 0) { state.mqttBuf = new Uint8Array(0); break; }
+          const end = v.pos + v.val;
+          if (state.mqttBuf.length < end) break;
+          const body = state.mqttBuf.slice(v.pos, end);
+          state.mqttBuf = state.mqttBuf.slice(end);
+
+          if (ptype === 2) { // CONNACK
+            if (body[1] === 0) {
+              mqttSend(mqttSubscribePacket(topicToWeb()));
+              setStatus("warn", "Đã nối broker, đang tìm máy...");
+              setLog("Đang ping máy đọc sách ở phòng " + state.room + "...");
+              sendJson({ t: "ping" });
+              clearInterval(state.pingTimer);
+              state.pingTimer = setInterval(() => {
+                mqttSend(new Uint8Array([0xc0, 0x00]));
+              }, 25000);
+            } else {
+              disconnect("Broker từ chối kết nối (mã " + body[1] + ")");
+            }
+          } else if (ptype === 3) { // PUBLISH
+            const tlen = (body[0] << 8) | body[1];
+            const qos = (flags >> 1) & 0x03;
+            const pstart = 2 + tlen + (qos > 0 ? 2 : 0);
+            const payload = body.slice(pstart);
+            onDevicePayload(payload);
+          }
+        }
+      }
+
+      function onDevicePayload(payload) {
+        if (payload.length >= 5 && payload[0] === 0x42 && state.activeDownload) {
+          const seq = ((payload[1] << 24) | (payload[2] << 16) | (payload[3] << 8) | payload[4]) >>> 0;
+          const bytes = payload.slice(5);
+          const dl = state.activeDownload;
+          dl.parts.push(bytes);
+          dl.received += bytes.length;
+          updateTransferUI(dl.name, dl.received, dl.size, "Đang tải về");
+          if (seq + 1 < dl.chunks) {
+            sendJson({ t: "dl_next", seq: seq + 1 });
+          } else {
+            const blob = new Blob(dl.parts);
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = dl.name.split("/").pop();
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+            state.activeDownload = null;
+            state.busy = false;
+            hideTransferUI();
+            showToast("Đã tải xong: " + a.download);
+            setLog("Tải về hoàn tất: " + a.download);
+          }
+          return;
+        }
+
+        let msg;
+        try { msg = JSON.parse(dec.decode(payload)); } catch { return; }
+
+        if (msg.t === "pong") {
+          state.mode = "connected";
+          setStatus("ok", "Đã kết nối (" + state.room + ")");
+          setLog("Máy đọc sách sẵn sàng (" + (msg.device || "XTEINK") + ").");
+          $("connectBtn").classList.add("hidden");
+          $("disconnectBtn").classList.remove("hidden");
+          requestList();
+        } else if (msg.t === "list_res") {
+          if (msg.err) {
+            showToast("Lỗi đọc thư mục: " + msg.err);
+          } else {
+            state.folder = msg.folder || state.folder;
+            state.dir = msg.dir || "";
+            state.items = Array.isArray(msg.items) ? msg.items : [];
+            renderAll();
+            setLog("Đã tải danh sách /" + state.folder + (state.dir ? "/" + state.dir : ""));
+          }
+        } else if (msg.t === "op_res") {
+          if (msg.ok) {
+            showToast("Thao tác thành công");
+            requestList();
+          } else {
+            showToast("Lỗi: " + (msg.err || "không rõ"));
+          }
+        } else if (msg.t === "up_ack") {
+          if (!msg.ok) {
+            showToast("Lỗi gửi file: " + (msg.err || "io_error"));
+            state.activeUpload = null;
+            state.busy = false;
+            hideTransferUI();
+            return;
+          }
+          sendNextUploadChunk(msg.seq + 1);
+        } else if (msg.t === "up_done") {
+          const name = state.activeUpload ? state.activeUpload.name : (msg.path || "");
+          state.activeUpload = null;
+          state.busy = false;
+          hideTransferUI();
+          showToast("Đã gửi xong: " + name);
+          setLog("Gửi thành công: " + name);
+          requestList();
+          processUploadQueue();
+        } else if (msg.t === "dl_info") {
+          if (!msg.ok) {
+            showToast("Không thể tải file: " + (msg.err || "not_found"));
+            state.activeDownload = null;
+            state.busy = false;
+            hideTransferUI();
+            return;
+          }
+          state.activeDownload.size = msg.size;
+          state.activeDownload.chunks = msg.chunks;
+          updateTransferUI(state.activeDownload.name, 0, msg.size, "Đang tải về");
+          if (msg.chunks === 0) {
+            state.activeDownload = null;
+            state.busy = false;
+            hideTransferUI();
+            showToast("File rỗng (0 byte)");
+          } else {
+            sendJson({ t: "dl_next", seq: 0 });
+          }
+        }
+      }
+
+      // --- Connect / Disconnect ---
+      function connect() {
+        const room = $("roomInput").value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+        if (!room || room.length < 3) {
+          showToast("Nhập Mã phòng (ít nhất 3 ký tự) hiển thị trên máy đọc sách.");
+          return;
+        }
+        const sel = $("brokerSelect").value;
+        const url = sel === "custom" ? $("customBrokerInput").value.trim() : sel;
+        if (!url.startsWith("wss://") && !url.startsWith("ws://")) {
+          showToast("URL broker phải bắt đầu bằng wss:// hoặc ws://");
+          return;
+        }
+
+        disconnect();
+        state.room = room;
+        state.brokerUrl = url;
+        state.mode = "connecting";
+        try {
+          localStorage.setItem("cp_room", room);
+          localStorage.setItem("cp_broker", url);
+        } catch {}
+
+        setStatus("warn", "Đang kết nối...");
+        setLog("Đang mở WebSocket tới " + url);
+        $("connectBtn").classList.add("hidden");
+        $("disconnectBtn").classList.remove("hidden");
+
+        try {
+          const ws = new WebSocket(url, ["mqtt"]);
+          ws.binaryType = "arraybuffer";
+          state.ws = ws;
+          ws.onopen = () => {
+            const cid = "cpweb_" + Math.random().toString(36).slice(2, 10);
+            mqttSend(mqttConnectPacket(cid));
+          };
+          ws.onmessage = (ev) => {
+            if (ev.data instanceof ArrayBuffer) {
+              handleMqttData(new Uint8Array(ev.data));
+            }
+          };
+          ws.onerror = () => {
+            setLog("Không thể kết nối WebSocket (hãy mở file HTML này trực tiếp trên trình duyệt của bạn nếu đang xem trong khung xem trước).");
+          };
+          ws.onclose = () => {
+            if (state.mode !== "idle" && state.mode !== "demo") {
+              disconnect("Đã ngắt kết nối khỏi broker.");
+            }
+          };
+        } catch (e) {
+          disconnect("Lỗi khởi tạo kết nối: " + e.message);
+        }
+      }
+
+      function disconnect(msg) {
+        clearInterval(state.pingTimer);
+        if (state.ws) {
+          try { state.ws.close(); } catch {}
+          state.ws = null;
+        }
+        state.mqttBuf = new Uint8Array(0);
+        state.mode = "idle";
+        state.busy = false;
+        state.activeUpload = null;
+        state.activeDownload = null;
+        hideTransferUI();
+        setStatus("idle", "Chưa kết nối");
+        $("connectBtn").classList.remove("hidden");
+        $("disconnectBtn").classList.add("hidden");
+        if (msg) setLog(msg);
+      }
+
+      // --- Demo Mode ---
+      function toggleDemo() {
+        if (state.mode === "demo") {
+          disconnect("Đã thoát chế độ Demo.");
+          renderAll();
+          return;
+        }
+        disconnect();
+        state.mode = "demo";
+        state.room = "DEMO01";
+        $("roomInput").value = "DEMO01";
+        setStatus("demo", "Chế độ thử (Demo)");
+        setLog("Đang chạy chế độ mô phỏng thẻ nhớ SD cục bộ.");
+        requestList();
+      }
+
+      function demoKey(folder, dir) {
+        return dir ? folder + "/" + dir : folder;
+      }
+
+      function handleDemoCmd(cmd) {
+        const key = demoKey(cmd.folder || state.folder, cmd.dir || "");
+        if (cmd.t === "list") {
+          const list = state.demoFs[key] || [];
+          state.folder = cmd.folder;
+          state.dir = cmd.dir || "";
+          state.items = list.slice();
+          renderAll();
+        } else if (cmd.t === "mkdir") {
+          const parent = cmd.path.includes("/") ? cmd.folder + "/" + cmd.path.split("/").slice(0, -1).join("/") : cmd.folder;
+          const name = cmd.path.split("/").pop();
+          state.demoFs[parent] = state.demoFs[parent] || [];
+          if (!state.demoFs[parent].some((x) => x.name === name)) {
+            state.demoFs[parent].push({ name, size: 0, dir: true });
+            state.demoFs[cmd.folder + "/" + cmd.path] = [];
+          }
+          showToast("Đã tạo thư mục: " + name);
+          requestList();
+        } else if (cmd.t === "rm") {
+          const parent = cmd.path.includes("/") ? cmd.folder + "/" + cmd.path.split("/").slice(0, -1).join("/") : cmd.folder;
+          const name = cmd.path.split("/").pop();
+          state.demoFs[parent] = (state.demoFs[parent] || []).filter((x) => x.name !== name);
+          showToast("Đã xóa: " + name);
+          requestList();
+        }
+      }
+
+      // --- File Operations ---
+      function requestList() {
+        if (state.mode !== "connected" && state.mode !== "demo") return;
+        sendJson({ t: "list", folder: state.folder, dir: state.dir });
+      }
+
+      function fullPath(name) {
+        return state.dir ? state.dir + "/" + name : name;
+      }
+
+      function enqueueFiles(fileList) {
+        if (state.mode !== "connected" && state.mode !== "demo") {
+          showToast("Hãy kết nối máy đọc sách (hoặc bật Demo) trước khi gửi file.");
+          return;
+        }
+        if (RO_FOLDERS.has(state.folder)) {
+          showToast("Thư mục này chỉ đọc. Hãy chọn Documents hoặc Downloads.");
+          return;
+        }
+        for (const f of fileList) state.uploadQueue.push(f);
+        processUploadQueue();
+      }
+
+      async function processUploadQueue() {
+        if (state.busy || state.uploadQueue.length === 0) return;
+        const file = state.uploadQueue.shift();
+        const safeName = file.name.replace(/[\\/:*?"<>|~]/g, "_").replace(/^\.+/, "_");
+        const path = fullPath(safeName);
+
+        if (state.mode === "demo") {
+          state.busy = true;
+          updateTransferUI(safeName, 0, file.size, "Đang mô phỏng gửi");
+          let sent = 0;
+          const step = Math.max(CHUNK_SIZE, Math.ceil(file.size / 8));
+          const timer = setInterval(() => {
+            sent = Math.min(file.size, sent + step);
+            updateTransferUI(safeName, sent, file.size, "Đang mô phỏng gửi");
+            if (sent >= file.size) {
+              clearInterval(timer);
+              const k = demoKey(state.folder, state.dir);
+              state.demoFs[k] = (state.demoFs[k] || []).filter((x) => x.name !== safeName);
+              state.demoFs[k].push({ name: safeName, size: file.size, dir: false });
+              state.busy = false;
+              hideTransferUI();
+              showToast("Đã gửi xong (Demo): " + safeName);
+              requestList();
+              processUploadQueue();
+            }
+          }, 120);
+          return;
+        }
+
+        state.busy = true;
+        const buf = new Uint8Array(await file.arrayBuffer());
+        const chunks = Math.max(1, Math.ceil(buf.length / CHUNK_SIZE));
+        state.activeUpload = { name: safeName, path, buf, size: buf.length, chunks };
+        updateTransferUI(safeName, 0, buf.length, "Đang gửi lên máy đọc sách");
+        sendJson({
+          t: "up_start",
+          folder: state.folder,
+          path,
+          size: buf.length,
+          chunks
+        });
+      }
+
+      function sendNextUploadChunk(seq) {
+        const up = state.activeUpload;
+        if (!up) return;
+        if (seq >= up.chunks) return;
+        const start = seq * CHUNK_SIZE;
+        const slice = up.buf.slice(start, start + CHUNK_SIZE);
+        sendBinaryChunk(seq, slice);
+        updateTransferUI(up.name, Math.min(up.size, start + slice.length), up.size, "Đang gửi lên máy đọc sách");
+      }
+
+      function startDownload(item) {
+        if (state.busy) { showToast("Đang có tác vụ truyền file khác."); return; }
+        if (state.mode === "demo") {
+          const blob = new Blob(["Demo content for " + item.name], { type: "text/plain" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = item.name;
+          a.click();
+          showToast("Đã tải file mẫu: " + item.name);
+          return;
+        }
+        state.busy = true;
+        const path = fullPath(item.name);
+        state.activeDownload = { name: item.name, path, size: item.size, chunks: 0, parts: [], received: 0 };
+        sendJson({ t: "dl_start", folder: state.folder, path });
+      }
+
+      function updateTransferUI(name, done, total, label) {
+        $("transferBox").classList.remove("hidden");
+        const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 100;
+        $("transferName").textContent = label + ": " + name;
+        $("transferPct").textContent = pct + "%";
+        $("transferBar").style.width = pct + "%";
+        $("transferDetail").textContent = formatSize(done) + " / " + formatSize(total);
+      }
+
+      function hideTransferUI() {
+        $("transferBox").classList.add("hidden");
+      }
+
+      // --- Modal ---
+      let modalResolve = null;
+      function openModal({ title, desc, inputPlaceholder, defaultVal }) {
+        $("modalTitle").textContent = title;
+        $("modalDesc").textContent = desc || "";
+        const inp = $("modalInput");
+        if (inputPlaceholder !== undefined) {
+          inp.classList.remove("hidden");
+          inp.placeholder = inputPlaceholder;
+          inp.value = defaultVal || "";
+          setTimeout(() => inp.focus(), 50);
+        } else {
+          inp.classList.add("hidden");
+        }
+        $("modalOverlay").classList.remove("hidden");
+        return new Promise((res) => { modalResolve = res; });
+      }
+
+      $("modalCancel").addEventListener("click", () => {
+        $("modalOverlay").classList.add("hidden");
+        if (modalResolve) modalResolve(null);
+      });
+      $("modalOk").addEventListener("click", () => {
+        $("modalOverlay").classList.add("hidden");
+        const inp = $("modalInput");
+        if (modalResolve) modalResolve(inp.classList.contains("hidden") ? true : inp.value.trim());
+      });
+
+      // --- Rendering ---
+      function renderAll() {
+        // Folder tabs
+        const tabs = $("folderTabs");
+        tabs.innerHTML = "";
+        for (const f of ROOT_FOLDERS) {
+          const active = state.folder === f;
+          const ro = RO_FOLDERS.has(f);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition " +
+            (active ? "bg-stone-900 text-white font-semibold" : "text-stone-700 hover:bg-stone-100");
+          btn.innerHTML = `<span>${f}</span>` + (ro ? `<span class="text-[10px] px-1.5 py-0.5 rounded ${active ? 'bg-stone-700 text-stone-200' : 'bg-stone-200 text-stone-600'}">RO</span>` : "");
+          btn.addEventListener("click", () => {
+            state.folder = f;
+            state.dir = "";
+            if (state.mode === "connected" || state.mode === "demo") requestList();
+            else renderAll();
+          });
+          tabs.appendChild(btn);
+        }
+
+        const isRo = RO_FOLDERS.has(state.folder);
+        $("roBanner").classList.toggle("hidden", !isRo);
+        const online = state.mode === "connected" || state.mode === "demo";
+        $("newFolderBtn").disabled = !online || isRo;
+        $("refreshBtn").disabled = !online;
+
+        // Breadcrumb
+        const bc = $("breadcrumb");
+        bc.innerHTML = "";
+        const rootBtn = document.createElement("button");
+        rootBtn.type = "button";
+        rootBtn.className = "hover:underline font-semibold";
+        rootBtn.textContent = "/" + state.folder;
+        rootBtn.addEventListener("click", () => { state.dir = ""; requestList(); });
+        bc.appendChild(rootBtn);
+        if (state.dir) {
+          const segs = state.dir.split("/");
+          segs.forEach((seg, idx) => {
+            const sep = document.createElement("span");
+            sep.className = "text-stone-400";
+            sep.textContent = "/";
+            bc.appendChild(sep);
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "hover:underline";
+            b.textContent = seg;
+            b.addEventListener("click", () => {
+              state.dir = segs.slice(0, idx + 1).join("/");
+              requestList();
+            });
+            bc.appendChild(b);
+          });
+        }
+
+        // File list
+        const listEl = $("fileList");
+        listEl.innerHTML = "";
+        if (!online) {
+          listEl.innerHTML = `<div class="p-10 text-center text-sm text-stone-400">Chưa kết nối tới máy đọc sách. Nhập Mã phòng ở trên hoặc bấm <strong>Chế độ thử (Demo)</strong> để trải nghiệm giao diện.</div>`;
+          $("itemCount").textContent = "0 mục";
+          return;
+        }
+
+        const sorted = state.items.slice().sort((a, b) => {
+          if (a.dir !== b.dir) return a.dir ? -1 : 1;
+          return a.name.localeCompare(b.name);
+        });
+
+        if (state.dir) {
+          const upRow = document.createElement("div");
+          upRow.className = "px-4 py-2.5 flex items-center gap-3 hover:bg-stone-50 cursor-pointer text-sm text-stone-600";
+          upRow.innerHTML = `<span>&#8617;</span><span class="font-medium">.. (Quay lại)</span>`;
+          upRow.addEventListener("click", () => {
+            const segs = state.dir.split("/");
+            segs.pop();
+            state.dir = segs.join("/");
+            requestList();
+          });
+          listEl.appendChild(upRow);
+        }
+
+        if (sorted.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "p-10 text-center text-sm text-stone-400";
+          empty.textContent = "Thư mục trống. Kéo thả file vào khung bên trái để gửi lên máy đọc sách.";
+          listEl.appendChild(empty);
+        } else {
+          for (const item of sorted) {
+            const row = document.createElement("div");
+            row.className = "px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-stone-50";
+            const left = document.createElement("div");
+            left.className = "flex items-center gap-3 min-w-0 flex-1 " + (item.dir ? "cursor-pointer" : "");
+            left.innerHTML = `<span class="text-base shrink-0">${item.dir ? "&#128193;" : "&#128196;"}</span>
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-stone-900 truncate">${item.name}</p>
+                <p class="text-[11px] text-stone-500">${item.dir ? "Thư mục" : formatSize(item.size)}</p>
+              </div>`;
+            if (item.dir) {
+              left.addEventListener("click", () => {
+                state.dir = fullPath(item.name);
+                requestList();
+              });
+            }
+
+            const actions = document.createElement("div");
+            actions.className = "flex items-center gap-1.5 shrink-0";
+            if (!item.dir) {
+              const dlBtn = document.createElement("button");
+              dlBtn.type = "button";
+              dlBtn.className = "px-2.5 py-1 rounded-md border border-stone-300 text-xs font-medium hover:bg-stone-100";
+              dlBtn.textContent = "Tải về";
+              dlBtn.addEventListener("click", () => startDownload(item));
+              actions.appendChild(dlBtn);
+            }
+            if (!isRo) {
+              const rmBtn = document.createElement("button");
+              rmBtn.type = "button";
+              rmBtn.className = "px-2.5 py-1 rounded-md border border-red-200 text-red-700 text-xs font-medium hover:bg-red-50";
+              rmBtn.textContent = "Xóa";
+              rmBtn.addEventListener("click", async () => {
+                const ok = await openModal({
+                  title: "Xóa " + (item.dir ? "thư mục" : "tệp") + "?",
+                  desc: "Bạn có chắc muốn xóa \"" + item.name + "\" trên thẻ nhớ máy đọc sách?"
+                });
+                if (ok) {
+                  sendJson({ t: "rm", folder: state.folder, path: fullPath(item.name), dir: !!item.dir });
+                }
+              });
+              actions.appendChild(rmBtn);
+            }
+
+            row.appendChild(left);
+            row.appendChild(actions);
+            listEl.appendChild(row);
+          }
+        }
+        $("itemCount").textContent = sorted.length + " mục";
+      }
+
+      // --- Event Bindings ---
+      $("brokerSelect").addEventListener("change", () => {
+        $("customBrokerWrap").classList.toggle("hidden", $("brokerSelect").value !== "custom");
+      });
+      $("connectBtn").addEventListener("click", connect);
+      $("disconnectBtn").addEventListener("click", () => disconnect("Đã ngắt kết nối."));
+      $("demoBtn").addEventListener("click", toggleDemo);
+      $("refreshBtn").addEventListener("click", requestList);
+
+      $("newFolderBtn").addEventListener("click", async () => {
+        const name = await openModal({
+          title: "Tạo thư mục mới",
+          desc: "Tạo thư mục con trong /" + state.folder + (state.dir ? "/" + state.dir : ""),
+          inputPlaceholder: "VD: TruyenTrinhTham"
+        });
+        if (!name) return;
+        const clean = name.replace(/[\\/:*?"<>|~]/g, "_").replace(/^\.+/, "");
+        if (!clean) return;
+        sendJson({ t: "mkdir", folder: state.folder, path: fullPath(clean) });
+      });
+
+      $("pickFileBtn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        $("fileInput").click();
+      });
+      $("dropZone").addEventListener("click", () => $("fileInput").click());
+      $("fileInput").addEventListener("change", (e) => {
+        if (e.target.files.length) enqueueFiles(e.target.files);
+        e.target.value = "";
+      });
+      $("dropZone").addEventListener("dragover", (e) => {
+        e.preventDefault();
+        $("dropZone").classList.add("drop-active");
+      });
+      $("dropZone").addEventListener("dragleave", () => $("dropZone").classList.remove("drop-active"));
+      $("dropZone").addEventListener("drop", (e) => {
+        e.preventDefault();
+        $("dropZone").classList.remove("drop-active");
+        if (e.dataTransfer.files.length) enqueueFiles(e.dataTransfer.files);
+      });
+
+      // --- Init from URL params or localStorage ---
+      const params = new URLSearchParams(location.search);
+      const qRoom = params.get("room");
+      const qBroker = params.get("broker");
+      let savedRoom = "";
+      let savedBroker = "";
+      try {
+        savedRoom = localStorage.getItem("cp_room") || "";
+        savedBroker = localStorage.getItem("cp_broker") || "";
+      } catch {}
+
+      $("roomInput").value = (qRoom || savedRoom || "").toUpperCase();
+      const initBroker = qBroker || savedBroker;
+      if (initBroker) {
+        const opts = Array.from($("brokerSelect").options).map((o) => o.value);
+        if (opts.includes(initBroker)) {
+          $("brokerSelect").value = initBroker;
+        } else {
+          $("brokerSelect").value = "custom";
+          $("customBrokerWrap").classList.remove("hidden");
+          $("customBrokerInput").value = initBroker;
+        }
+      }
+
+      renderAll();
+      if (qRoom) connect();
+    })();
+  </script>
+</body>
+</html>
